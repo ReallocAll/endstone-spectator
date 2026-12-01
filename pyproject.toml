@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "endstone-spectator"
+version = "0.1.0"
+description = "First-person player observation and private inventory snapshots for Endstone"
+requires-python = ">=3.10"
+dependencies = [
+    "bedrock-protocol==0.5.1; python_version >= '3.12' and platform_python_implementation == 'CPython' and ((sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
+]
+
+[project.entry-points.endstone]
+spectator = "endstone_spectator.plugin:SpectatorPlugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/endstone_spectator"]
