@@ -10,6 +10,7 @@ if find_spec("bedrock_protocol") is None:
 
 from bedrock_protocol import (
     ChangeDimensionPacket,
+    DataItemBytePayload,
     DataItemEntry,
     DataItemFloatPayload,
     DataItemInt64Payload,
@@ -58,15 +59,15 @@ class Player:
 
 class ModelMaskTest(unittest.TestCase):
     def setUp(self):
-        self.mask = ModelMask()
+        self.mask = ModelMask(2225)
         self.viewer = Player(0x4051, self.mask)
         self.target = Player(0x5051, self.mask)
         self.witness = Player(0x5052, self.mask)
 
-    def spawn(self, actor, *entries):
+    def spawn(self, actor, *entries, name=""):
         return AddPlayerPacket(
             uuid=actor.unique_id,
-            name="Test Actor",
+            name=name,
             runtime_id=actor.runtime_id,
             platform_online_id="test platform",
             pos=Vec3(x=20.5, y=81, z=-3),
@@ -96,11 +97,14 @@ class ModelMaskTest(unittest.TestCase):
         self.mask.outgoing(event)
         return event.payload
 
-    def assert_scale_sends(self, viewer, *updates):
+    def assert_metadata_sends(self, viewer, *updates):
         packets = [
-            SetActorDataPacket(id=actor.runtime_id, packed_items=metadata(scale(value))) for actor, value in updates
+            SetActorDataPacket(id=actor.runtime_id, packed_items=metadata(*entries)) for actor, entries in updates
         ]
         self.assertEqual(viewer.sent, [(packet.ID, v2225.encode(packet)) for packet in packets])
+
+    def assert_scale_sends(self, viewer, *updates):
+        self.assert_metadata_sends(viewer, *((actor, (scale(value),)) for actor, value in updates))
 
     def test_add_player_changes_only_the_scale_bytes_for_the_follower(self):
         self.mask.follow(self.viewer, self.target)
@@ -108,7 +112,7 @@ class ModelMaskTest(unittest.TestCase):
         size = unpack("<f", b"ABCD")[0]
         first = (0, DataItemInt64Payload(value=844459290394624))
         rest = (
-            (4, DataItemStringPayload(value="&\x03\x03ABCD")),
+            (84, DataItemStringPayload(value="&\x03\x03ABCD")),
             (53, DataItemFloatPayload(value=0.6)),
             (54, DataItemFloatPayload(value=1.8)),
             (92, DataItemInt64Payload(value=35184405643264)),
@@ -122,6 +126,73 @@ class ModelMaskTest(unittest.TestCase):
         self.assert_scale_sends(self.viewer)
         self.mask.release(self.viewer)
         self.assert_scale_sends(self.viewer, (self.target, size))
+
+    def test_follow_hides_nametag_and_restores_the_latest_recipient_metadata(self):
+        flags = (0, DataItemInt64Payload(value=(1 << 56) | (1 << 15) | (1 << 14) | (1 << 3)))
+        hidden_flags = (0, DataItemInt64Payload(value=(1 << 56) | (1 << 3)))
+        name = (4, DataItemStringPayload(value="Viewer's target"))
+        hidden_name = (4, DataItemStringPayload(value="\u200b"))
+        visible = (81, DataItemBytePayload(value=1))
+        hidden = (81, DataItemBytePayload(value=0))
+        spawn = self.spawn(self.target, flags, name, scale(1.25), visible)
+        for recipient in (self.viewer, self.witness, self.target):
+            self.assertEqual(self.outgoing(recipient, spawn), v2225.encode(spawn))
+
+        self.mask.follow(self.viewer, self.target)
+        hide_entries = (hidden_flags, hidden_name, scale(0), hidden)
+        self.assert_metadata_sends(self.viewer, (self.target, hide_entries))
+
+        renamed = (4, DataItemStringPayload(value="Renamed by another plugin"))
+        new_flags = (0, DataItemInt64Payload(value=(1 << 57) | (1 << 14) | (1 << 5)))
+        masked_new_flags = (0, DataItemInt64Payload(value=(1 << 57) | (1 << 5)))
+        for original, expected in (((renamed,), (hidden_name,)), ((new_flags, hidden), (masked_new_flags, hidden))):
+            update = self.update(self.target, *original)
+            self.assertEqual(self.outgoing(self.viewer, update), v2225.encode(self.update(self.target, *expected)))
+            self.assertEqual(self.outgoing(self.witness, update), v2225.encode(update))
+            self.assertEqual(self.outgoing(self.target, update), v2225.encode(update))
+
+        self.mask.release(self.viewer)
+        self.assert_metadata_sends(self.viewer, (self.target, hide_entries), (self.target, (new_flags, renamed, scale(1.25))))
+        self.assert_metadata_sends(self.witness)
+        self.assert_metadata_sends(self.target)
+
+    def test_spawn_hides_nametag_before_delivery_without_changing_player_identity(self):
+        name = (4, DataItemStringPayload(value="Custom Name"))
+        hidden_name = (4, DataItemStringPayload(value="\u200b"))
+        gamertag = (4, DataItemStringPayload(value="Original Gamertag"))
+        visible = (81, DataItemBytePayload(value=1))
+        hidden = (81, DataItemBytePayload(value=0))
+        for names in ((), (name,)):
+            with self.subTest(custom_name=bool(names)):
+                self.mask.forget(self.viewer)
+                self.viewer.sent.clear()
+                self.mask.follow(self.viewer, self.target)
+                original = self.spawn(self.target, *names, scale(1), visible, name="Original Gamertag")
+                expected_entries = (hidden_name, scale(0), hidden) if names else (scale(0), hidden, hidden_name)
+                expected = self.spawn(self.target, *expected_entries, name="Original Gamertag")
+                self.assertEqual(self.outgoing(self.viewer, original), v2225.encode(expected))
+                self.assertEqual(self.outgoing(self.witness, original), v2225.encode(original))
+                self.mask.release(self.viewer)
+                restored_name = name if names else gamertag
+                self.assert_metadata_sends(self.viewer, (self.target, (restored_name, scale(1), visible)))
+
+    def test_initial_overlay_restores_an_explicit_empty_name(self):
+        original = (4, DataItemStringPayload(value=""))
+        hidden = (4, DataItemStringPayload(value="\u200b"))
+        self.outgoing(self.viewer, self.spawn(self.target, original, name="Original Gamertag"))
+        self.mask.follow(self.viewer, self.target)
+        self.mask.release(self.viewer)
+        self.assert_metadata_sends(self.viewer, (self.target, (hidden,)), (self.target, (original,)))
+
+    def test_reload_waits_for_nametag_metadata_and_switch_restores_it(self):
+        self.mask.follow(self.viewer, self.target)
+        name = (4, DataItemStringPayload(value="Restorable name"))
+        update = self.update(self.target, name)
+        hidden = self.update(self.target, (4, DataItemStringPayload(value="\u200b")))
+        self.assertEqual(self.outgoing(self.viewer, update), v2225.encode(hidden))
+        self.assert_metadata_sends(self.viewer)
+        self.mask.follow(self.viewer, self.witness)
+        self.assert_metadata_sends(self.viewer, (self.target, (name,)))
 
     def test_follow_and_release_remember_latest_scale_without_reprocessing_own_send(self):
         self.outgoing(self.viewer, self.spawn(self.target, scale(1.25)))
@@ -312,4 +383,38 @@ class ModelMaskTest(unittest.TestCase):
         self.assertEqual(v2225.decode(SetActorDataPacket, noncanonical), v2225.decode(SetActorDataPacket, original))
         self.assertEqual(self.outgoing_raw(self.viewer, SetActorDataPacket.ID, noncanonical), noncanonical)
         self.mask.release(self.viewer)
+        self.mask.follow(self.viewer, actor)
+        self.mask.release(self.viewer)
         self.assert_scale_sends(self.viewer)
+
+    def test_rejected_metadata_drops_the_stale_scale_and_accepts_a_fresh_one(self):
+        actor = Player(1, self.mask)
+        update = v2225.encode(self.update(actor, scale(1.5)))
+        wrong_type = v2225.encode(self.update(actor, (38, DataItemIntPayload(value=3))))
+        for payload in (update[:-1], b"\x81\x00" + update[1:], b"\x80", wrong_type):
+            with self.subTest(payload=payload):
+                self.viewer.sent.clear()
+                self.mask.forget(self.viewer)
+                self.mask.follow(self.viewer, actor)
+                self.outgoing(self.viewer, self.spawn(actor, scale(1.25)))
+                self.assertEqual(self.outgoing_raw(self.viewer, SetActorDataPacket.ID, payload), payload)
+                self.mask.release(self.viewer)
+                self.mask.follow(self.viewer, actor)
+                self.assert_scale_sends(self.viewer)
+
+                expected = v2225.encode(self.update(actor, scale(0)))
+                self.assertEqual(self.outgoing_raw(self.viewer, SetActorDataPacket.ID, update), expected)
+                self.mask.release(self.viewer)
+                self.assert_scale_sends(self.viewer, (actor, 1.5))
+
+    def test_rejected_lifecycle_packets_discard_the_previous_client_actor(self):
+        for packet_type in (AddPlayerPacket, RemoveActorPacket, ChangeDimensionPacket):
+            with self.subTest(packet=packet_type):
+                self.mask.follow(self.viewer, self.target)
+                self.outgoing(self.viewer, self.spawn(self.target, scale(1.25)))
+                original = b"\x80"
+                self.assertEqual(self.outgoing_raw(self.viewer, packet_type.ID, original), original)
+                update = self.update(self.target, scale(1.5))
+                self.assertEqual(self.outgoing(self.viewer, update), v2225.encode(update))
+                self.mask.release(self.viewer)
+                self.assert_scale_sends(self.viewer)
