@@ -33,7 +33,6 @@ _RESTORE_PENDING = f"Recovery is pending. Use /{_COMMAND} stop to retry or recon
 _CAMERA_FINISHING = "Camera recovery is finishing. Try again in a moment."
 _CAMERA_CLEAR_DELAY_TICKS = 2
 _TRANSFER_TIMEOUT_TICKS = 100
-_MODEL_MASK_PROTOCOL = 2225
 
 
 @dataclass(frozen=True)
@@ -87,8 +86,7 @@ class SpectatorPlugin(Plugin):
         self._recovery = RecoveryStore(Path(self.data_folder) / "recovery")
         self._model_mask: ModelMask | None = None
         self.register_events(self)
-        if self.server.protocol_version == _MODEL_MASK_PROTOCOL:
-            self._enable_model_mask()
+        self._enable_model_mask()
         self._restore_online()
 
     def _enable_model_mask(self) -> None:
@@ -98,8 +96,8 @@ class SpectatorPlugin(Plugin):
         try:
             from .model_mask import ModelMask
 
-            mask = ModelMask()
-        except (ImportError, AttributeError) as exc:
+            mask = ModelMask(self.server.protocol_version)
+        except (ImportError, AttributeError, KeyError) as exc:
             self.logger.warning(f"Spectator model masking is unavailable: {exc}")
             return
         self.server.plugin_manager.register_event(
