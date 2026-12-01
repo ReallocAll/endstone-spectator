@@ -4,13 +4,15 @@
 
 ## 安装
 
-插件使用 Endstone 0.11 API，服务器须允许原版 `/camera` 命令。验证服使用了 `allow-cheats=true`。[手动验证指南（英文）](manual-validation.md)
+插件使用 Endstone 0.11 API，服务器须允许原版 `/camera` 命令。验证服使用了 `allow-cheats=true`。
 
 1. 从 [GitHub Releases](https://github.com/ReallocAll/endstone-spectator/releases/latest) 下载 `endstone_spectator-*.whl`。
 2. 停止 Endstone，将 wheel 放入 `bedrock_server/plugins/`。升级时先移出同目录中的旧版 Spectator wheel。
 3. 启动 Endstone，在服务端控制台执行 `plugins`，确认已加载 `spectator`。
 
-目标模型隐藏仅用于协议 `2225`。在使用 CPython 3.12 或更高版本的 x86-64 Windows 和 Linux 上，Endstone 会随插件安装声明的 `bedrock-protocol==0.5.1` 依赖。模型隐藏停用时仍可跟随目标并查询物品。
+目标模型隐藏使用 `bedrock-protocol` 0.5.1 中为当前服务器选用的数据包格式。在使用 CPython 3.12 或更高版本的 x86-64 Windows 和 Linux 上，Endstone 会随插件安装此依赖。模型隐藏停用时仍可跟随目标并查询物品。
+
+本版在 Windows 上使用 Endstone 0.11.14 和 Bedrock Dedicated Server 1.26.52.3（协议 2193），验证了相机跟随、模型隐藏和头顶名称恢复的数据包行为。此前的运行验证使用了 Endstone 0.11.16 和 Bedrock Dedicated Server 1.26.65.1（协议 2225）。其他基岩版版本能否隐藏模型，取决于服务器发出的数据包是否与选用的格式兼容。[手动验证指南（英文）](manual-validation.md)
 
 ## 命令
 
@@ -30,7 +32,7 @@
 
 旁观者进入原版旁观模式。服务端每 tick 更新相机的位置和朝向。目标与旁观者身体相距超过 32 格或切换维度时，插件会移动旁观者的身体，以便客户端加载目标附近的区块。延迟和服务器 tick 率会影响画面平滑度。HUD、手臂和交互界面由原版客户端决定。同时使用其他控制相机的插件时，镜头可能互相覆盖。
 
-启用模型隐藏后，只有当前旁观者收到该目标的零缩放值。换人或退出时，插件恢复为该旁观者记录的最近一次缩放值。热重载后若尚无缩放记录，插件会等待新的原版缩放或生成数据再隐藏目标。目标和其他玩家继续收到原版实体数据，在线列表和定位栏也由原版机制管理。
+启用模型隐藏后，当前目标的模型和头顶名称只在旁观者的画面中隐藏。更换目标或退出旁观时，插件恢复原目标最近一次由服务端发送的缩放和头顶名称设置，包括旁观期间更新的自定义名称。热重载后若尚无相关记录，插件会等待服务端发送新的实体数据。目标和其他玩家继续收到原版实体数据，在线列表和定位栏也由原版机制管理。
 
 ## 退出和恢复
 

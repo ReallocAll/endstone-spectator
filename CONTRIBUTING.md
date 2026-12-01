@@ -15,3 +15,16 @@ uv build --wheel
 ```
 
 For camera, packet, or recovery changes, include the results from a disposable server in your pull request. [Manual validation](docs/manual-validation.md)
+
+## Commit messages
+
+Write commit subjects in English using Conventional Commits. Use an imperative verb and choose the prefix that describes the change.
+
+```text
+feat: select a packet layout for the server
+fix: preserve compatible packet payloads
+test: cover packet layout selection
+docs: describe server compatibility
+build: update the wheel build configuration
+chore: release vX.Y.Z
+```

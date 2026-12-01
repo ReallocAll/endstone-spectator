@@ -6,13 +6,15 @@ Endstone Spectator gives server operators a first-person view of an online playe
 
 ## Installation
 
-Requires Endstone 0.11 and a server that allows the vanilla `/camera` command. Windows runtime checks used Endstone 0.11.16 and Bedrock Dedicated Server 1.26.65.1 over NetherNet. See [manual validation](docs/manual-validation.md).
+Requires Endstone 0.11 and a server that allows the vanilla `/camera` command.
 
 1. Download `endstone_spectator-*.whl` from [GitHub Releases](https://github.com/ReallocAll/endstone-spectator/releases/latest).
 2. Stop Endstone, remove any older Spectator wheel from `bedrock_server/plugins/`, and place the downloaded wheel in that directory.
 3. Start Endstone and run `plugins` in the server console to check that `spectator` loaded.
 
-Hiding the target's model from the observer requires Bedrock protocol 2225 and a compatible `bedrock-protocol` 0.5.1 wheel. The plugin declares that dependency for CPython 3.12 or later on x86-64 Windows and Linux, where Endstone installs it with the plugin. Camera following and inventory snapshots also work with model hiding disabled.
+Model hiding applies to the target's model and overhead nametag for the active viewer only. Switching targets or stopping restores the previous target's model and latest server-provided nametag for that viewer. This feature uses the packet layout selected for your server from `bedrock-protocol` 0.5.1. Endstone installs the dependency on CPython 3.12 or later on x86-64 Windows and Linux. Camera following and inventory snapshots also work with model hiding disabled.
+
+Windows packet checks for this release covered camera following, model hiding, and nametag restoration on Endstone 0.11.14 with Bedrock Dedicated Server 1.26.52.3 (protocol 2193). Earlier checks used Endstone 0.11.16 with Bedrock Dedicated Server 1.26.65.1 (protocol 2225). Model hiding on other Bedrock versions depends on wire compatibility with the selected layout. [Manual validation](docs/manual-validation.md)
 
 ## Quick start
 
