@@ -33,3 +33,7 @@ Run these commands in your Bedrock client. The `spectator.command.use` permissio
 - [Manual validation](docs/manual-validation.md)
 - [Contributing](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
+
+## License
+
+Licensed under the [MIT License](LICENSE).
