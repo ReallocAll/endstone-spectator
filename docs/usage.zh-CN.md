@@ -10,7 +10,7 @@
 2. 停止 Endstone，将 wheel 放入 `bedrock_server/plugins/`。升级时先移出同目录中的旧版 Spectator wheel。
 3. 启动 Endstone，在服务端控制台执行 `plugins`，确认已加载 `spectator`。
 
-目标模型隐藏使用 `bedrock-protocol` 0.5.0 或更新版本 中为当前服务器选用的数据包格式。在使用 CPython 3.12 或更高版本的 x86-64 Windows 和 Linux 上，Endstone 会随插件安装此依赖。模型隐藏停用时仍可跟随目标并查询物品。
+目标模型隐藏使用 `bedrock-protocol` 0.5.1 或更新版本中为当前服务器选用的数据包格式。在使用 CPython 3.12 或更高版本的 x86-64 Windows 和 Linux 上，Endstone 会随插件安装此依赖。模型隐藏停用时仍可跟随目标并查询物品。
 
 本版在 Windows 上使用 Endstone 0.11.14 和 Bedrock Dedicated Server 1.26.52.3（协议 2193），验证了相机跟随、模型隐藏和头顶名称恢复的数据包行为。此前的运行验证使用了 Endstone 0.11.16 和 Bedrock Dedicated Server 1.26.65.1（协议 2225）。其他基岩版版本能否隐藏模型，取决于服务器发出的数据包是否与选用的格式兼容。[手动验证指南（英文）](manual-validation.md)
 
