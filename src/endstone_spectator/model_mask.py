@@ -38,21 +38,16 @@ _PAYLOAD_TYPES = {
 _MetadataPayload = DataItemBytePayload | DataItemFloatPayload | DataItemInt64Payload | DataItemStringPayload
 
 
-def _packet_codecs(protocol_version: int) -> tuple[ModuleType, ModuleType | None]:
+def _packet_codec(protocol_version: int) -> ModuleType:
     bindings = {
         int(name[1:]): module
         for name, module in vars(bedrock_protocol).items()
         if name.startswith("v") and name[1:].isdecimal() and isinstance(module, ModuleType)
     }
-    if not bindings:
-        raise ImportError("No versioned Bedrock packet codecs were found")
-    if protocol_version in bindings:
-        return bindings[protocol_version], None
-    lower = max((number for number in bindings if number < protocol_version), default=None)
-    upper = min((number for number in bindings if number > protocol_version), default=None)
-    if lower is None:
-        return bindings[min(bindings)], None
-    return bindings[lower], bindings[upper] if upper is not None else None
+    selected = max((number for number in bindings if number <= protocol_version), default=None)
+    if selected is None:
+        raise ImportError("No Bedrock packet codec at or below the server protocol")
+    return bindings[selected]
 
 
 @dataclass
@@ -102,7 +97,7 @@ class ModelMask:
     """Maintain a model and nametag overlay for each viewer's followed player."""
 
     def __init__(self, protocol_version: int) -> None:
-        self._codec, self._comparison_codec = _packet_codecs(protocol_version)
+        self._codec = _packet_codec(protocol_version)
         packets = {packet.__name__: packet for packet in self._codec.packets.values()}
         self._add_player_packet = packets["AddPlayerPacket"]
         self._set_actor_data_packet = packets["SetActorDataPacket"]
@@ -114,13 +109,6 @@ class ModelMask:
             self._remove_actor_packet.ID,
             self._change_dimension_packet.ID,
         }
-        self._comparison_only_ids = set()
-        if self._comparison_codec is not None:
-            packet_names = {self._codec.packets[packet_id].__name__ for packet_id in self._tracked_packets}
-            self._comparison_only_ids = {
-                packet_id for packet_id, packet in self._comparison_codec.packets.items()
-                if packet.__name__ in packet_names and packet_id not in self._tracked_packets
-            }
         self._views: dict[UUID, _View] = {}
         self._sending: list[tuple[UUID, int, int]] = []
 
@@ -186,7 +174,7 @@ class ModelMask:
 
     def outgoing(self, event: PacketSendEvent) -> None:
         packet_id = event.packet_id
-        if packet_id not in self._tracked_packets and packet_id not in self._comparison_only_ids:
+        if packet_id not in self._tracked_packets:
             return
         viewer = event.player
         if viewer is None or not viewer.is_valid:
@@ -214,30 +202,13 @@ class ModelMask:
                     if actor.entity_id == packet.entity_id:
                         del view.players[runtime_id]
                         break
-            elif packet_id == self._change_dimension_packet.ID or packet_id in self._comparison_only_ids:
+            elif packet_id == self._change_dimension_packet.ID:
                 view.clear_players()
 
-    def _encode_agreed(self, packet) -> bytes | None:
-        comparison = self._comparison_codec
-        if comparison is not None and comparison.packets.get(packet.ID) is not type(packet):
-            return None
-        payload = self._codec.encode(packet)
-        if comparison is None:
-            return payload
-        try:
-            return payload if comparison.encode(packet) == payload else None
-        except EncodeError:
-            return None
-
     def _decode_exact(self, packet_type: type, original: bytes):
-        comparison = self._comparison_codec
         try:
             packet = self._codec.decode(packet_type, original)
-            if self._encode_agreed(packet) != original:
-                return None
-            if comparison is not None and comparison.decode(packet_type, original) != packet:
-                return None
-            return packet
+            return packet if self._codec.encode(packet) == original else None
         except (DecodeError, EncodeError):
             return None
 
@@ -328,11 +299,7 @@ class ModelMask:
         metadata.data = items
         setattr(packet, metadata_field, metadata)
         try:
-            if self._comparison_codec is not None:
-                originals = {metadata_id: actor.original[metadata_id] for metadata_id in changed}
-                if self._encode_metadata(actor, originals) is None:
-                    return
-            payload = self._encode_agreed(packet)
+            payload = self._codec.encode(packet)
         except EncodeError:
             return
         if payload is None:
@@ -345,7 +312,7 @@ class ModelMask:
         metadata = packet.packed_items
         metadata.data = [DataItemEntry(id=metadata_id, payload=values[metadata_id]) for metadata_id in sorted(values)]
         packet.packed_items = metadata
-        return self._encode_agreed(packet)
+        return self._codec.encode(packet)
 
     def _send_metadata(self, viewer: Player, actor: _TrackedPlayer, payload: bytes) -> None:
         # Endstone dispatches synchronously. Earlier listeners can edit the payload.

@@ -165,15 +165,14 @@ class SessionTest(unittest.TestCase):
             self.plugin = self.enable_plugin()
         return mask
 
-    def test_old_python_keeps_spectator_without_model_mask(self):
-        with patch.object(plugin, "version_info", (3, 11)):
-            self.plugin = self.enable_plugin()
+    def test_protocol_before_first_codec_keeps_camera_following(self):
+        self.server.protocol_version = 0
+        self.plugin = self.enable_plugin()
         self.assertNotIn(getattr(PacketSendEvent, "NAME", PacketSendEvent.__name__), self.events)
         self.plugin.logger.warning.assert_called_once()
         self.run_command("start", "Target One")
         self.follow.assert_called_once_with(self.viewer, self.target)
 
-    @unittest.skipUnless(sys.version_info >= (3, 12), "Model masking requires Python 3.12")
     def test_model_mask_registration_and_session_lifecycle(self):
         packet_event = getattr(PacketSendEvent, "NAME", PacketSendEvent.__name__)
         mask = self.enable_mask()
@@ -205,11 +204,9 @@ class SessionTest(unittest.TestCase):
             DataItemFloatPayload,
             DataItemInt64Payload,
             DataItemStringPayload,
-            PassengerOfBlockArguments,
             v712,
             v2168,
             v2225,
-            v2259,
         )
 
         def metadata(container, *entries):
@@ -228,16 +225,22 @@ class SessionTest(unittest.TestCase):
         updated_values = (4, DataItemStringPayload(value="Updated name")), (38, DataItemFloatPayload(value=1.5))
         hidden_spawn = (0, DataItemInt64Payload(value=8)), *hidden_values, (81, DataItemBytePayload(value=0))
         passenger_2225 = v712.PassengerOfBlockArguments(rotation=12, rotation_limit=45)
-        passenger_2259 = PassengerOfBlockArguments(rotation=12, rotation_limit=45, block_type=4, pack_uuid=uuid4())
-        for announced, codec, passenger in (
+        import bedrock_protocol
+        cases = [
             (712, v712, None),
             (2168, v2168, None),
             (2225, v2225, passenger_2225),
-            (2259, v2259, passenger_2259),
-            (711, v712, None),
             (2192, v2168, None),
-            (2260, v2259, passenger_2259),
-        ):
+        ]
+        if hasattr(bedrock_protocol, "v2259"):
+            v2259 = bedrock_protocol.v2259
+            passenger_2259 = bedrock_protocol.PassengerOfBlockArguments(
+                rotation=12, rotation_limit=45, block_type=4, pack_uuid=uuid4()
+            )
+            cases.extend(((2259, v2259, passenger_2259), (2260, v2259, passenger_2259)))
+        else:
+            cases.append((2259, v2225, passenger_2225))
+        for announced, codec, passenger in cases:
             with self.subTest(announced=announced, codec=codec.__name__):
                 self.server.protocol_version = announced
                 self.plugin = self.enable_plugin()
@@ -274,54 +277,14 @@ class SessionTest(unittest.TestCase):
                 self.viewer.send_packet.assert_called_once_with(update.ID, codec.encode(update))
                 self.assertEqual(capture(self.viewer), self.original)
 
-    @unittest.skipUnless(find_spec("bedrock_protocol") is not None, "Model masking requires the Bedrock protocol codec")
-    def test_disagreeing_spawn_layouts_pass_through_on_an_unlisted_protocol(self):
-        from bedrock_protocol import DataItemEntry, DataItemFloatPayload, PassengerOfBlockArguments, v712, v2225, v2259
+    def test_future_protocol_uses_latest_available_codec(self):
+        import bedrock_protocol
+        from endstone_spectator.model_mask import ModelMask
 
-        self.server.protocol_version = 2258
-        self.plugin = self.enable_plugin()
-        self.run_command("start", "Target One")
-        for codec, passenger in (
-            (v2225, v712.PassengerOfBlockArguments(rotation=12)),
-            (v2259, PassengerOfBlockArguments(block_type=4, pack_uuid=uuid4())),
-        ):
-            with self.subTest(codec=codec.__name__):
-                packet = codec.packets[12](uuid=self.target.unique_id, runtime_id=self.target.runtime_id)
-                packet.passenger_of_block_data = passenger
-                metadata = packet.unpack
-                metadata.data = [DataItemEntry(id=38, payload=DataItemFloatPayload(value=1.25))]
-                packet.unpack = metadata
-                payload = codec.encode(packet)
-                event = self.event(PacketSendEvent, self.viewer, packet_id=packet.ID, payload=payload)
-                self.assertEqual(event.payload, payload)
-        self.run_command("inventory")
-        self.inventory.assert_called_once_with(self.viewer, self.target)
-        self.run_command("stop")
-        self.deferred.pop()()
-        self.viewer.send_packet.assert_not_called()
-        self.assertEqual(capture(self.viewer), self.original)
+        versions = [int(name[1:]) for name in vars(bedrock_protocol) if name.startswith("v") and name[1:].isdigit()]
+        latest = max(versions)
+        self.assertIs(ModelMask(latest + 1)._codec, getattr(bedrock_protocol, f"v{latest}"))
 
-    @unittest.skipUnless(find_spec("bedrock_protocol") is not None, "Model masking requires the Bedrock protocol codec")
-    def test_disagreeing_metadata_layouts_cannot_create_a_synthetic_baseline(self):
-        from bedrock_protocol import DataItemEntry, DataItemFloatPayload, v1001, v2168
-
-        self.server.protocol_version = 1600
-        self.plugin = self.enable_plugin()
-        self.run_command("start", "Target One")
-        update = v1001.packets[39](id=self.target.runtime_id, tick=7)
-        metadata = update.packed_items
-        metadata.data = [DataItemEntry(id=38, payload=DataItemFloatPayload(value=1.25))]
-        update.packed_items = metadata
-        originals = v1001.encode(update), v2168.encode(update)
-        self.assertNotEqual(*originals)
-        for payload in originals:
-            event = self.event(PacketSendEvent, self.viewer, packet_id=update.ID, payload=payload)
-            self.assertEqual(event.payload, payload)
-        self.run_command("stop")
-        self.deferred.pop()()
-        self.viewer.send_packet.assert_not_called()
-
-    @unittest.skipUnless(sys.version_info >= (3, 12), "Model masking requires Python 3.12")
     def test_failed_model_release_retains_snapshot_and_recovers_on_retry(self):
         mask = self.enable_mask()
         self.run_command("start", "Target One")

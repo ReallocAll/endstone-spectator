@@ -1,7 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from sys import version_info
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -90,9 +89,6 @@ class SpectatorPlugin(Plugin):
         self._restore_online()
 
     def _enable_model_mask(self) -> None:
-        if version_info < (3, 12):
-            self.logger.warning("Spectator model masking requires Python 3.12 or later.")
-            return
         try:
             from .model_mask import ModelMask
 
