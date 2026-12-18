@@ -25,7 +25,7 @@ from bedrock_protocol import (
     Vec3,
     v2225,
 )
-from bedrock_protocol.v2225 import AddPlayerPacket
+AddPlayerPacket = v2225.packets[12]
 
 from endstone_spectator.model_mask import ModelMask
 
