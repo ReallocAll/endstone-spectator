@@ -204,9 +204,6 @@ class SessionTest(unittest.TestCase):
             DataItemFloatPayload,
             DataItemInt64Payload,
             DataItemStringPayload,
-            v712,
-            v2168,
-            v2225,
         )
 
         def metadata(container, *entries):
@@ -224,22 +221,20 @@ class SessionTest(unittest.TestCase):
         hidden_values = (4, DataItemStringPayload(value="\u200b")), (38, DataItemFloatPayload(value=0))
         updated_values = (4, DataItemStringPayload(value="Updated name")), (38, DataItemFloatPayload(value=1.5))
         hidden_spawn = (0, DataItemInt64Payload(value=8)), *hidden_values, (81, DataItemBytePayload(value=0))
-        passenger_2225 = v712.PassengerOfBlockArguments(rotation=12, rotation_limit=45)
-        import bedrock_protocol
-        cases = [
-            (712, v712, None),
-            (2168, v2168, None),
-            (2225, v2225, passenger_2225),
-            (2192, v2168, None),
-        ]
-        if hasattr(bedrock_protocol, "v2259"):
-            v2259 = bedrock_protocol.v2259
-            passenger_2259 = bedrock_protocol.PassengerOfBlockArguments(
-                rotation=12, rotation_limit=45, block_type=4, pack_uuid=uuid4()
-            )
-            cases.extend(((2259, v2259, passenger_2259), (2260, v2259, passenger_2259)))
-        else:
-            cases.append((2259, v2225, passenger_2225))
+        import bedrock_protocol as bp
+
+        versions = {int(name[1:]): codec for name, codec in vars(bp).items()
+                    if name.startswith("v") and name[1:].isdigit()}
+        cases = [(version, versions[version], None) for version in (712, 2168, 2193, 2225, 2259)
+                 if version in versions]
+        for announced in (2192, 2259, 2260):
+            eligible = [v for v in versions if v <= announced]
+            if eligible:
+                codec = versions[max(eligible)]
+                passenger = (bp.PassengerOfBlockArguments(rotation=12, rotation_limit=45,
+                                                          block_type=4, pack_uuid=uuid4())
+                             if codec.VERSION == 2259 else None)
+                cases.append((announced, codec, passenger))
         for announced, codec, passenger in cases:
             with self.subTest(announced=announced, codec=codec.__name__):
                 self.server.protocol_version = announced
